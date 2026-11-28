@@ -65,6 +65,9 @@ async function loadStaticFormasi() {
       ST.byKey = byKey;
       ST.syarat = sy;
       return ST.formasi;
+    }).catch(err => {
+      ST.loading = null;
+      throw err;
     });
   }
   return ST.loading;
@@ -248,6 +251,7 @@ async function loadCore() {
   Object.assign(S, { status, summary, facets, jadwal });
   if (jadwal.official_url) $('#officialLink').href = jadwal.official_url;
   updateBadge();
+  if (staticMode) setTimeout(() => { loadStaticFormasi().catch(() => {}); }, 300);
 }
 function updateBadge() {
   const n = S.status ? S.status.unseen_alerts : 0;
@@ -361,54 +365,64 @@ const CHIPS = [
 
 function jurusanPanel() {
   const result = el('div', {});
-  const input = el('input', { id: 'jurInput', type: 'search', placeholder: 'Ketik jurusan, misalnya Akuntansi, Hukum, Teknik Sipil, SMA', 'aria-label': 'Cari jurusan', autocomplete: 'off' });
   const chipBox = el('div', { class: 'chips' });
   let seq = 0, active = null;
   async function run(value, label) {
     const my = ++seq;
     result.replaceChildren();
-    if (!value.trim()) return;
-    result.append(el('div', { class: 'skel', style: 'margin-top:16px' }));
+    if (!value || !value.trim()) return;
+    result.append(el('div', { class: 'small muted', style: 'margin-top:14px' }, '⏳ Memuat data formasi sesuai jurusan…'),
+      el('div', { class: 'skel', style: 'margin-top:8px' }));
     try {
       const d = await api('/jurusan?' + qs({ jurusan: value }));
       if (my !== seq) return;
       result.replaceChildren(jurusanResult(d, value, label || value));
-    } catch (e) { if (my === seq) result.replaceChildren(el('div', { class: 'err' }, e.message)); }
+    } catch (e) { if (my === seq) result.replaceChildren(el('div', { class: 'err', style: 'margin-top:14px' }, e.message)); }
   }
-  const go = debounce(v => { active = null; markChips(); run(v); }, 350);
-  input.addEventListener('input', () => go(input.value));
+  const box = combo({
+    placeholder: 'Ketik atau pilih jurusan, mis. Akuntansi, Hukum, Teknik Sipil, SMA',
+    options: (S.facets && S.facets.jurusan) || [],
+    useAlias: true,
+    onSelect: v => { active = null; markChips(); run(v); },
+  });
+  const input = $('input', box);
+  input.id = 'jurInput';
   function markChips() { for (const c of chipBox.children) c.classList.toggle('on', c.dataset.v === active); }
   for (const [label, v] of CHIPS) {
     chipBox.append(el('button', { class: 'chip', type: 'button', 'data-v': v, onclick: () => {
       active = active === v ? null : v; markChips();
-      input.value = active ? label : ''; run(active || '', label);
+      input.value = active ? label : '';
+      const clr = $('.combo-btn button', box);
+      if (clr) clr.hidden = !input.value;
+      run(active || '', label);
     } }, label));
   }
   return el('div', { class: 'card' },
     el('div', { class: 'row' }, el('h3', {}, '🎓 Cari formasi sesuai jurusanmu'), el('span', { class: 'small muted right' },
       `Dari data SSCASN: ${S.summary.instansi_count} instansi, ${fmt(S.summary.formasi)} formasi`)),
-    el('div', { class: 'search', style: 'margin-top:14px' }, '🔎', input), chipBox, result);
+    el('div', { style: 'margin-top:14px' }, box), chipBox, result);
 }
 
 function jurusanResult(d, value, label) {
-  if (!d.formasi) return el('div', { class: 'result empty' }, `Belum ada formasi untuk “${label}”. Coba kata lain, atau pasang pantauan agar kamu diberi tahu saat ada formasi baru.`,
+  if (!d.formasi) return el('div', { class: 'result empty' }, `Belum ada formasi untuk “${label}”. Coba kata lain atau pilih dari daftar drop-down di atas.`,
     el('div', { style: 'margin-top:10px' }, watchBtn({ jurusan: value }, label)));
   const max = Math.max(...d.instansi.map(i => i.j));
   return el('div', { class: 'result' },
-    el('h4', {}, 'Formasi yang bisa dilamar per jurusan'),
-    el('div', { class: 'small muted' }, 'Satu formasi sering dibuka untuk beberapa jurusan, jadi angkanya bisa tumpang tindih.'),
+    el('h4', {}, `Formasi untuk “${label}” di semua instansi`),
+    el('div', { class: 'small muted' }, 'Ketuk nama instansi atau jabatan untuk melihat rincian formasinya.'),
     el('div', { class: 'mini' },
       el('div', {}, el('b', {}, fmt(d.jumlah)), el('span', { class: 'small muted' }, 'posisi')),
       el('div', {}, el('b', {}, fmt(d.formasi)), el('span', { class: 'small muted' }, 'formasi')),
       el('div', {}, el('b', {}, fmt(d.instansi_count)), el('span', { class: 'small muted' }, 'instansi'))),
-    d.instansi.slice(0, 8).map(i => el('a', { class: 'hbar', href: '#/formasi?' + qs({ jurusan: value, instansi: i.instansi }), style: 'text-decoration:none;color:inherit' },
+    d.instansi.map(i => el('a', { class: 'hbar', href: '#/formasi?' + qs({ jurusan: value, instansi: i.instansi }), style: 'text-decoration:none;color:inherit' },
       el('span', { class: 'n', title: i.instansi }, i.instansi),
       el('span', { class: 't' }, el('i', { style: `width:${i.j / max * 100}%` })),
       el('span', {}, fmt(i.j)))),
     el('h4', { style: 'margin-top:16px' }, 'Jabatan terbanyak'),
-    d.jabatan.slice(0, 5).map(j => el('div', { class: 'grp' }, el('span', { class: 'grow' }, j.nama_jabatan), el('b', {}, fmt(j.j)))),
+    d.jabatan.map(j => el('a', { class: 'grp', href: '#/formasi?' + qs({ jurusan: value, q: j.nama_jabatan }), style: 'text-decoration:none;color:inherit' },
+      el('span', { class: 'grow' }, j.nama_jabatan), el('b', {}, fmt(j.j)))),
     el('div', { class: 'row', style: 'margin-top:14px' },
-      el('a', { class: 'btn', href: '#/formasi?' + qs({ jurusan: value }) }, `Lihat ${fmt(d.formasi)} formasi →`),
+      el('a', { class: 'btn', href: '#/formasi?' + qs({ jurusan: value }) }, `Lihat semua ${fmt(d.formasi)} formasi →`),
       watchBtn({ jurusan: value }, label)));
 }
 
