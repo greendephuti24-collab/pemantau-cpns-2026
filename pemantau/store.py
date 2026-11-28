@@ -386,9 +386,18 @@ class Store:
                 part = part.strip()
                 if part:
                     jenjang[part] = jenjang.get(part, 0) + r["n"]
+        jurusan = {}
+        for r in self._all("SELECT nama_pendidikan p, COUNT(*) n FROM formasi WHERE active=1 "
+                           "AND nama_pendidikan IS NOT NULL GROUP BY nama_pendidikan"):
+            for part in r["p"].split("|"):
+                part = part.strip()
+                if part:
+                    jurusan[part] = jurusan.get(part, 0) + r["n"]
         return {
             "instansi": sorted(grp("instansi"), key=lambda x: x["name"]),
             "pengadaan": grp("jenis_pengadaan"), "jenis": grp("jenis_formasi"), "event": grp("nama_event"),
+            "jabatan": sorted(grp("nama_jabatan"), key=lambda x: x["name"]),
+            "jurusan": [{"name": k, "n": v} for k, v in sorted(jurusan.items())],
             "lokasi": sorted(grp("lokasi"), key=lambda x: x["name"]),
             "jenjang": [{"name": k, "n": v} for k, v in sorted(jenjang.items(), key=lambda x: -x[1])],
         }

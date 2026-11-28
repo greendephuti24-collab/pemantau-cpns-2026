@@ -476,13 +476,61 @@ function viewEmpty() {
 /* ---------- tab: daftar formasi ---------- */
 const SORTS = [['jumlah', 'Posisi terbanyak'], ['baru', 'Terbaru muncul'], ['instansi', 'Instansi A–Z'], ['jabatan', 'Jabatan A–Z'], ['gaji', 'Penghasilan tertinggi']];
 
+function combo({ placeholder, options, value, onSelect, wide, useAlias }) {
+  const opts = (options || []).map(o => ({ name: o.name, n: o.n, low: o.name.toLowerCase() }));
+  const inp = el('input', { class: 'field', type: 'text', placeholder, 'aria-label': placeholder, value: value || '', autocomplete: 'off' });
+  const clr = el('button', { type: 'button', 'aria-label': 'Hapus', title: 'Hapus', hidden: !value, onclick: () => {
+    inp.value = ''; clr.hidden = true; onSelect(''); close(); inp.focus();
+  } }, '✕');
+  const tog = el('button', { type: 'button', 'aria-label': 'Buka daftar', onclick: () => {
+    if (menu.hidden) { render(inp.value); menu.hidden = false; inp.focus(); } else close();
+  } }, '▾');
+  const menu = el('div', { class: 'combo-menu', hidden: true, role: 'listbox' });
+  const wrap = el('div', { class: 'combo' + (wide ? ' wide' : '') }, inp, el('div', { class: 'combo-btn' }, clr, tog), menu);
+
+  function close() { menu.hidden = true; }
+  function render(q) {
+    const raw = (q || '').trim().toLowerCase();
+    const toks = raw.split(/\s+/).filter(Boolean);
+    const alts = useAlias && raw && ALIAS[raw] ? ALIAS[raw] : null;
+    const hit = !toks.length ? opts : opts.filter(o =>
+      (alts && alts.some(a => o.low.includes(a))) || toks.every(t => o.low.includes(t)));
+    const shown = hit.slice(0, 60);
+    const nodes = shown.map(o => el('button', {
+      type: 'button', class: 'combo-opt' + (o.name === inp.value ? ' on' : ''),
+      onmousedown: e => e.preventDefault(),
+      onclick: () => { inp.value = o.name; clr.hidden = false; close(); onSelect(o.name); },
+    }, el('span', {}, o.name), o.n != null ? el('span', { class: 'cnt' }, fmt(o.n)) : null));
+    if (!nodes.length) nodes.push(el('div', { class: 'combo-note' }, 'Tidak ada pilihan yang cocok.'));
+    else if (hit.length > shown.length) nodes.push(el('div', { class: 'combo-note' }, `Menampilkan ${shown.length} dari ${fmt(hit.length)} pilihan — ketik lebih spesifik.`));
+    menu.replaceChildren(...nodes);
+  }
+
+  const debounced = debounce(v => onSelect(v), 350);
+  inp.addEventListener('focus', () => { render(inp.value); menu.hidden = false; });
+  inp.addEventListener('input', () => {
+    clr.hidden = !inp.value;
+    render(inp.value);
+    menu.hidden = false;
+    debounced(inp.value.trim());
+  });
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Escape') close();
+    if (e.key === 'Enter') { close(); onSelect(inp.value.trim()); }
+  });
+  document.addEventListener('click', e => { if (!wrap.contains(e.target)) close(); });
+  return wrap;
+}
+
 async function viewFormasi(params) {
   const fp = { q: '', jurusan: '', lokasi: '', instansi: '', pengadaan: '', jenis: '', jenjang: '', baru: '', sort: 'jumlah', page: '1', ...params };
   const F = S.facets;
   const sel = (key, label, opts) => el('select', { class: 'field', 'aria-label': label, value: fp[key], onchange: e => { fp[key] = e.target.value; fp.page = '1'; sync(); } },
     el('option', { value: '' }, label), opts.map(o => el('option', { value: o.name }, o.n != null ? `${o.name} (${fmt(o.n)})` : o.name)));
-  const txt = (key, ph, wide) => el('input', { class: 'field' + (wide ? ' wide' : ''), type: 'search', placeholder: ph, 'aria-label': ph, value: fp[key],
-    oninput: debounce(e => { fp[key] = e.target.value; fp.page = '1'; sync(); }, 350) });
+  const pick = (key, placeholder, opts, extra = {}) => combo({
+    placeholder, options: opts, value: fp[key], ...extra,
+    onSelect: v => { if (fp[key] === v) return; fp[key] = v; fp.page = '1'; sync(); },
+  });
   const list = el('div', { class: 'list' }), info = el('div', { class: 'summary-line' }), pager = el('div', { class: 'pager' });
   const newBox = el('label', { class: 'small', style: 'display:flex;gap:6px;align-items:center' },
     el('input', { type: 'checkbox', checked: fp.baru ? true : null, onchange: e => { fp.baru = e.target.checked ? '7' : ''; fp.page = '1'; sync(); } }), 'Hanya yang baru (7 hari)');
@@ -490,10 +538,11 @@ async function viewFormasi(params) {
     SORTS.map(([v, l]) => el('option', { value: v }, l)));
   app.replaceChildren(
     el('h2', { class: 'sec' }, 'Daftar Formasi'),
-    el('p', { class: 'sub' }, 'Cari berdasarkan jabatan, instansi, lokasi penempatan, atau jurusan.'),
+    el('p', { class: 'sub' }, 'Pilih atau ketik jabatan, jurusan, lokasi penempatan, maupun instansi.'),
     el('div', { class: 'filters' },
-      txt('q', 'Cari jabatan / instansi / lokasi…', true), txt('jurusan', 'Jurusan (mis. akuntansi, hukum|ekonomi, SMA)'),
-      sel('lokasi', 'Semua lokasi', F.lokasi || []),
+      pick('q', 'Pilih atau ketik jabatan…', F.jabatan || [], { wide: true }),
+      pick('jurusan', 'Pilih atau ketik jurusan…', F.jurusan || [], { useAlias: true }),
+      pick('lokasi', 'Pilih atau ketik lokasi…', F.lokasi || []),
       sel('instansi', 'Semua instansi', F.instansi), sel('pengadaan', 'Semua jenis', F.pengadaan),
       sel('jenis', 'Semua jenis formasi', F.jenis), sel('jenjang', 'Semua jenjang', F.jenjang)),
     el('div', { class: 'row', style: 'margin-bottom:6px' }, newBox, el('span', { class: 'right' }, sortSel)),
@@ -611,8 +660,11 @@ async function viewPantau(tok) {
     e.preventDefault();
     const { label, ...params } = f;
     try { await api('/watches', { method: 'POST', body: { label, params } }); toast('Pantauan ditambahkan.'); route(true); } catch (er) { toast(er.message); }
-  } }, inp('label', 'Nama pantauan (opsional)', true), inp('q', 'Kata kunci jabatan'), inp('jurusan', 'Jurusan (mis. akuntansi|hukum)'),
-  slc('instansi', 'Instansi mana pun', F.instansi), slc('pengadaan', 'CPNS / PPPK', F.pengadaan), slc('lokasi', 'Lokasi mana pun', F.lokasi || []),
+  } }, inp('label', 'Nama pantauan (opsional)', true),
+  combo({ placeholder: 'Pilih atau ketik jabatan…', options: F.jabatan || [], onSelect: v => { f.q = v; } }),
+  combo({ placeholder: 'Pilih atau ketik jurusan…', options: F.jurusan || [], useAlias: true, onSelect: v => { f.jurusan = v; } }),
+  slc('instansi', 'Instansi mana pun', F.instansi), slc('pengadaan', 'CPNS / PPPK', F.pengadaan),
+  combo({ placeholder: 'Pilih atau ketik lokasi…', options: F.lokasi || [], onSelect: v => { f.lokasi = v; } }),
   el('button', { class: 'btn wide', type: 'submit' }, '＋ Tambah pantauan'));
 
   const watches = el('div', { class: 'card' }, el('h3', {}, '🔔 Pantauanku'),
