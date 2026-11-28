@@ -492,7 +492,8 @@ async function viewFormasi(params) {
     el('h2', { class: 'sec' }, 'Daftar Formasi'),
     el('p', { class: 'sub' }, 'Cari berdasarkan jabatan, instansi, lokasi penempatan, atau jurusan.'),
     el('div', { class: 'filters' },
-      txt('q', 'Cari jabatan / instansi / lokasi…', true), txt('jurusan', 'Jurusan (mis. akuntansi, hukum|ekonomi, SMA)'), txt('lokasi', 'Lokasi (kab/kota)'),
+      txt('q', 'Cari jabatan / instansi / lokasi…', true), txt('jurusan', 'Jurusan (mis. akuntansi, hukum|ekonomi, SMA)'),
+      sel('lokasi', 'Semua lokasi', F.lokasi || []),
       sel('instansi', 'Semua instansi', F.instansi), sel('pengadaan', 'Semua jenis', F.pengadaan),
       sel('jenis', 'Semua jenis formasi', F.jenis), sel('jenjang', 'Semua jenjang', F.jenjang)),
     el('div', { class: 'row', style: 'margin-bottom:6px' }, newBox, el('span', { class: 'right' }, sortSel)),
@@ -508,8 +509,9 @@ async function viewFormasi(params) {
       if (my !== seq) return;
       const filt = { ...fp }; delete filt.sort; delete filt.page; delete filt.baru;
       const canWatch = Object.values(filt).some(Boolean);
-      info.replaceChildren(el('span', {}, el('b', {}, fmt(d.total)), ' formasi · ', el('b', {}, fmt(d.jumlah)), ' posisi'),
-        canWatch ? el('span', { class: 'right' }, watchBtn(filt, describe(filt))) : null);
+      const infoNodes = [el('span', {}, el('b', {}, fmt(d.total)), ' formasi · ', el('b', {}, fmt(d.jumlah)), ' posisi')];
+      if (canWatch) infoNodes.push(el('span', { class: 'right' }, watchBtn(filt, describe(filt))));
+      info.replaceChildren(...infoNodes);
       list.replaceChildren(...d.items.map(formasiItem));
       if (!d.items.length) list.append(el('div', { class: 'card empty' }, 'Tidak ada formasi yang cocok dengan filter ini.'));
       const pages = Math.max(1, Math.ceil(d.total / d.size));
@@ -554,7 +556,7 @@ async function openDetail(key) {
     const f = await api('/formasi/' + key);
     const pend = f.nama_pendidikan ? f.nama_pendidikan.split('|').map(s => s.trim()).filter(Boolean) : [];
     const row = (k, v) => v == null || v === '' ? null : [el('dt', {}, k), el('dd', {}, v)];
-    dr.replaceChildren(
+    dr.replaceChildren(...[
       el('button', { class: 'x', onclick: closeDrawer, 'aria-label': 'Tutup' }, '✕'),
       el('h2', {}, f.nama_jabatan), el('div', { class: 'muted' }, f.instansi),
       el('div', { style: 'margin-top:8px' },
@@ -574,7 +576,8 @@ async function openDetail(key) {
         f.persyaratan.map(r => el('li', {}, richText(r.nama), r.mandatory ? null : el('em', { class: 'muted' }, ' (opsional)'))))] : null,
       el('div', { class: 'row', style: 'margin-top:20px' },
         el('a', { class: 'btn', href: S.jadwal.official_url, target: '_blank', rel: 'noopener' }, 'Buka SSCASN ↗'),
-        watchBtn({ instansi: f.instansi, q: f.nama_jabatan }, f.nama_jabatan)));
+        watchBtn({ instansi: f.instansi, q: f.nama_jabatan }, f.nama_jabatan))
+    ].flat().filter(Boolean));
     $('.x', dr).focus();
   } catch (e) { dr.append(el('div', { class: 'err', style: 'margin-top:40px' }, e.message)); }
 }
@@ -609,7 +612,7 @@ async function viewPantau(tok) {
     const { label, ...params } = f;
     try { await api('/watches', { method: 'POST', body: { label, params } }); toast('Pantauan ditambahkan.'); route(true); } catch (er) { toast(er.message); }
   } }, inp('label', 'Nama pantauan (opsional)', true), inp('q', 'Kata kunci jabatan'), inp('jurusan', 'Jurusan (mis. akuntansi|hukum)'),
-  slc('instansi', 'Instansi mana pun', F.instansi), slc('pengadaan', 'CPNS / PPPK', F.pengadaan), inp('lokasi', 'Lokasi (kab/kota)'),
+  slc('instansi', 'Instansi mana pun', F.instansi), slc('pengadaan', 'CPNS / PPPK', F.pengadaan), slc('lokasi', 'Lokasi mana pun', F.lokasi || []),
   el('button', { class: 'btn wide', type: 'submit' }, '＋ Tambah pantauan'));
 
   const watches = el('div', { class: 'card' }, el('h3', {}, '🔔 Pantauanku'),

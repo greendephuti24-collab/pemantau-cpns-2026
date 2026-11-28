@@ -389,6 +389,7 @@ class Store:
         return {
             "instansi": sorted(grp("instansi"), key=lambda x: x["name"]),
             "pengadaan": grp("jenis_pengadaan"), "jenis": grp("jenis_formasi"), "event": grp("nama_event"),
+            "lokasi": sorted(grp("lokasi"), key=lambda x: x["name"]),
             "jenjang": [{"name": k, "n": v} for k, v in sorted(jenjang.items(), key=lambda x: -x[1])],
         }
 
