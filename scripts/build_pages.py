@@ -1,6 +1,7 @@
 """Bangun situs statis untuk GitHub Pages dari database pemantau (atau langsung dari API BKN)."""
 
 import argparse
+import hashlib
 import json
 import shutil
 import sys
@@ -40,9 +41,14 @@ def build(out_dir, db_path, cfg, do_fetch=False, source=None):
         data_out = out / "data"
         data_out.mkdir(parents=True, exist_ok=True)
 
-        # Salin aset web
-        for name in ("index.html", "app.css", "app.js"):
+        # Salin aset web + tambahkan cache-buster ?v=<hash> agar browser HP langsung memuat versi terbaru
+        for name in ("app.css", "app.js"):
             shutil.copy2(ROOT / "web" / name, out / name)
+        v_css = hashlib.sha1((ROOT / "web" / "app.css").read_bytes()).hexdigest()[:8]
+        v_js = hashlib.sha1((ROOT / "web" / "app.js").read_bytes()).hexdigest()[:8]
+        html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        html = html.replace("./app.css", f"./app.css?v={v_css}").replace("./app.js", f"./app.js?v={v_js}")
+        (out / "index.html").write_text(html, encoding="utf-8")
         (out / ".nojekyll").write_text("", encoding="utf-8")
 
         # Ekspor data ringkasan

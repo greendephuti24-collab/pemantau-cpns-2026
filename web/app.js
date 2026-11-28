@@ -104,7 +104,7 @@ async function staticApi(path, opt = {}) {
   const method = opt.method || 'GET';
   if (method === 'GET') {
     if (p === '/status' || p === '/summary' || p === '/facets' || p === '/jadwal' || p === '/runs') {
-      const r = await fetch(`./data${p}.json`);
+      const r = await fetch(`./data${p}.json`, { cache: 'no-cache' });
       if (!r.ok) throw new Error('Data statis tidak ditemukan.');
       return r.json();
     }
