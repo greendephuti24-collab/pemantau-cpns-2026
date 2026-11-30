@@ -88,41 +88,83 @@ function indexEducation(rows) {
    lastLevel=level;
  }
 }
+// Office locations from the Ministry of Forestry's BPKH and SIMLUH directories.
+const bpkhCities = new Map([
+ ['I','Medan'], ['II','Palembang'], ['III','Pontianak'], ['IV','Samarinda'],
+ ['V','Banjarbaru'], ['VI','Manado'], ['VII','Makassar'], ['VIII','Denpasar'],
+ ['IX','Ambon'], ['X','Jayapura'], ['XI','Yogyakarta'], ['XII','Tanjungpinang'],
+ ['XIII','Pangkalpinang'], ['XIV','Kupang'], ['XV','Gorontalo'], ['XVI','Palu'],
+ ['XVII','Manokwari'], ['XVIII','Banda Aceh'], ['XIX','Pekanbaru'],
+ ['XX','Bandar Lampung'], ['XXI','Palangka Raya'], ['XXII','Kendari']
+]);
+const geography = (
+ 'Aceh|Sumatera Utara|Sumatera Barat|Riau|Kepulauan Riau|Jambi|Sumatera Selatan|Bengkulu|Lampung|Kepulauan Bangka Belitung|' +
+ 'Jakarta|Banten|Jawa Barat|Jawa Tengah|DI Yogyakarta|Jawa Timur|Bali|Nusa Tenggara Barat|Nusa Tenggara Timur|' +
+ 'Kalimantan Barat|Kalimantan Tengah|Kalimantan Selatan|Kalimantan Timur|Kalimantan Utara|' +
+ 'Sulawesi Utara|Gorontalo|Sulawesi Tengah|Sulawesi Barat|Sulawesi Selatan|Sulawesi Tenggara|Maluku|Maluku Utara|' +
+ 'Papua|Papua Barat|Papua Barat Daya|Papua Tengah|Papua Pegunungan|Papua Selatan|' +
+ 'Banda Aceh|Langsa|Lhokseumawe|Sabang|Subulussalam|Medan|Binjai|Tebing Tinggi|Pematangsiantar|Tanjungbalai|Sibolga|Padangsidimpuan|Gunungsitoli|' +
+ 'Padang|Bukittinggi|Padang Panjang|Payakumbuh|Pariaman|Sawahlunto|Solok|Pekanbaru|Dumai|Batam|Tanjungpinang|Sungai Penuh|' +
+ 'Palembang|Prabumulih|Lubuklinggau|Pagar Alam|Pangkalpinang|Bandar Lampung|Metro|Serang|Cilegon|Tangerang|Tangerang Selatan|' +
+ 'Bogor|Bekasi|Depok|Bandung|Cimahi|Sukabumi|Cirebon|Tasikmalaya|Banjar|Semarang|Surakarta|Salatiga|Magelang|Pekalongan|Tegal|Yogyakarta|' +
+ 'Surabaya|Malang|Batu|Blitar|Kediri|Madiun|Mojokerto|Pasuruan|Probolinggo|Denpasar|Mataram|Bima|Kupang|' +
+ 'Pontianak|Singkawang|Palangka Raya|Banjarmasin|Banjarbaru|Samarinda|Balikpapan|Bontang|Tarakan|' +
+ 'Manado|Bitung|Tomohon|Kotamobagu|Palu|Mamuju|Makassar|Parepare|Palopo|Kendari|Baubau|Ambon|Tual|Ternate|Tidore Kepulauan|Jayapura|Sorong|Manokwari|' +
+ 'Penajam Paser Utara|Halmahera Utara|Pemalang|Cianjur|Kendal|Kepulauan Sangihe|Mahakam Ulu|Malinau|Kepulauan Siau Tagulandang Biaro|' +
+ 'Ciamis|Garut|Sumedang|Subang|Karawang|Purwakarta|Indramayu|Majalengka|Kuningan|Pangandaran|Banyumas|Cilacap|Purworejo|Wonosobo|Jepara|Kudus|Pati|Demak|Grobogan|Blora|Rembang|Batang|Brebes|Boyolali|Klaten|Sukoharjo|Wonogiri|Karanganyar|Sragen|Temanggung|Purbalingga|Banjarnegara|Kebumen|' +
+ 'Sleman|Bantul|Kulon Progo|Gunungkidul|Sidoarjo|Gresik|Jombang|Nganjuk|Ngawi|Magetan|Ponorogo|Pacitan|Tulungagung|Trenggalek|Lumajang|Jember|Banyuwangi|Bondowoso|Situbondo|Bojonegoro|Lamongan|Tuban|Bangkalan|Sampang|Pamekasan|Sumenep'
+).split('|').sort((a,b)=>b.length-a.length);
+const jakartaAlias = /\b(?:dki\s+jakarta|daerah khusus jakarta|jakarta(?:\s+(?:barat|timur|pusat|selatan|utara))?)\b/i;
+function placeNames(value) {
+ const label = value.trim().replace(/\s+/g, ' ');
+ if (jakartaAlias.test(label)) return ['Jakarta'];
+ const lower = label.toLowerCase().replace(/\s+\d+$/, '');
+ const location = geography.find(name => {
+   const candidate = name.toLowerCase();
+   return lower === candidate || lower.endsWith(' ' + candidate);
+ });
+ return location ? [location] : [];
+}
 function placement(row) {
  const parts = String(row.lokasi_formasi ?? '').split('|').map(part => part.trim()).filter(Boolean);
- if (parts.length <= 1) return { location: parts[0] ?? '', unit: '' };
+ const departments = parts.slice(1);
+ const office = departments.findLast(part => /^(?:balai|kantor|kppg|bpk perwakilan|upt\b|loka\b|polres|polda)\b/i.test(part))
+   ?? departments.findLast(part => !/^(?:subbagian|subbidang|seksi|bagian|bidang)\b/i.test(part))
+   ?? departments.at(-1)
+   ?? (/^(?:balai|kantor|kejaksaan|badan|kementerian|direktorat|ptp|pddi|cht)\b/i.test(parts[0] ?? '') ? parts[0] : '');
+ const basin = office.match(/^Balai Pengelolaan Daerah Aliran Sungai (.+)$/i);
+ if (basin && /^Citarum Ciliwung$/i.test(basin[1])) {
+   return { locations: ['Bogor','Jawa Barat'], unit: 'BPDAS Citarum Ciliwung' };
+ }
+ const bpkh = office.match(/^(?:Balai Pemantapan Kawasan Hutan(?: dan Tata Lingkungan)?|BPKH) Wilayah ([IVX]+)$/i);
+ if (bpkh) {
+   const region = bpkh[1].toUpperCase();
+   return { locations: [bpkhCities.get(region)].filter(Boolean), unit: 'BPKH Wilayah ' + region };
+ }
  return {
-   location: parts.slice(1, Math.max(2, parts.length - 1)).join(' | '),
-   unit: parts.at(-1)
+   locations: placeNames(office || parts.at(-1) || ''),
+   unit: basin ? 'BPDAS ' + basin[1] : office
  };
 }
 const sortedOptions = values => [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
 let placementByRow = new Map();
 let placementRows;
-let legacyPlace = '';
-function updatePlacementFilters(rows) {
+function updatePlacementFilters(rows, requestedPlace) {
  if (placementRows !== rows) {
    placementRows = rows;
    placementByRow = new Map(rows.map(row => [row, placement(row)]));
  }
  const scoped = rows.filter(row => !selectedAgency || row.instansi === selectedAgency);
- const locations = sortedOptions(scoped.map(row => placementByRow.get(row).location));
+ const locations = sortedOptions(scoped.flatMap(row => placementByRow.get(row).locations));
  const place = $('place');
- const exactLocations = new Set(locations);
- if (legacyPlace && !locations.includes(legacyPlace)
-   && scoped.some(row => normalize(row.lokasi_formasi).includes(normalize(legacyPlace)))) {
-   locations.unshift(legacyPlace);
- }
- fillSelect(place, locations, 'Semua lokasi');
- if (legacyPlace) {
-   place.value = locations.includes(legacyPlace) ? legacyPlace : '';
-   if (!place.value) legacyPlace = '';
+ fillSelect(place, locations, 'Semua kota atau provinsi');
+ if (requestedPlace !== undefined) {
+   const direct = locations.find(name => normalize(name) === normalize(requestedPlace));
+   const translated = placeNames(requestedPlace).find(name => locations.includes(name));
+   place.value = direct ?? translated ?? '';
  }
  const selectedPlace = place.value;
- if (exactLocations.has(selectedPlace)) legacyPlace = '';
- const filterPlace = row => !selectedPlace || (legacyPlace
-   ? normalize(row.lokasi_formasi).includes(normalize(selectedPlace))
-   : placementByRow.get(row).location === selectedPlace);
+ const filterPlace = row => !selectedPlace || placementByRow.get(row).locations.includes(selectedPlace);
  const units = sortedOptions(scoped.filter(filterPlace).map(row => placementByRow.get(row).unit));
  fillSelect($('unit'), units, 'Semua unit kerja');
  $('unit').disabled = !units.length;
@@ -190,8 +232,9 @@ function render(){
        for(const r of group.slice(offset,offset+30)){
          const item=element('article','','row');
          item.append(element('strong',r.instansi),element('p',r.lokasi_formasi),element('small',[r.jenis_formasi,'Kebutuhan: '+r.jumlah].filter(Boolean).join(' · ')),element('small',selected?'Kualifikasi yang cocok: '+matchedQualification(educationByRow.get(r),selected):level?educationByRow.get(r).filter(label=>educationLevel(label)===level).join(' | '):r.nama_pendidikan));
-         const unitName = placementByRow.get(r).unit;
-         if (unitName) item.append(element('small', 'Unit kerja: ' + unitName));
+         const { unit, locations } = placementByRow.get(r);
+         if (locations.length) item.append(element('small', 'Kota/provinsi: ' + locations.join(', ')));
+         if (unit) item.append(element('small', 'Unit kerja: ' + unit));
          const watch=element('button',watches.some(w=>normalize(w)===normalize(r.instansi))?'Dipantau':'Pantau instansi');
          watch.onclick=()=>addWatch(r.instansi);item.append(watch);details.append(item);
        }
@@ -266,8 +309,7 @@ function restoreFilters(){
  selectedAgency=params.get('instansi')||'';
  $('place').value = '';
  $('unit').value = '';
- legacyPlace = params.get('lokasi') || '';
- updatePlacementFilters(snapshot.rows);
+ updatePlacementFilters(snapshot.rows, params.get('lokasi') || '');
  $('unit').value = params.get('unit') || '';
  $('query').value=params.get('q')||'';
  $('sort').value=params.get('sort')==='jumlah'?'jumlah':'nama';
@@ -279,7 +321,6 @@ $('agency').onchange=()=>{selectedAgency=$('agency').value;applyFilters()};
 $('clearFilters').onclick=()=>{history.replaceState(null,'','#/formasi');restoreFilters()};
 $('query').oninput=applyFilters;
 $('place').onchange=()=>{
- legacyPlace = '';
  $('unit').value = '';
  applyFilters();
 };
