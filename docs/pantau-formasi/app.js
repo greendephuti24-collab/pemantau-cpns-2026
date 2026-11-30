@@ -37,13 +37,18 @@ function daysUntilDeadline() {
 function displayDirectory(totals, detailCounts, source){
  const names = Object.keys(totals).sort((a,b)=>a.localeCompare(b,'id'));
  const total = Object.values(totals).reduce((sum, count)=>sum + count, 0);
- const totalLabel = snapshot.live ? 'CPNS 2026' : 'Seleksi CASN Nasional 2026';
- const ministries=names.filter(n=>/^kementerian /i.test(n));
- const metrics=[['building','Instansi tercantum',names.length,'Seleksi nasional 2026'],['building','Kementerian',ministries.length,'Dalam daftar instansi'],['people','Entri formasi',total,totalLabel],['clock','Sisa waktu pendaftaran',daysUntilDeadline(),'Hari kalender (WIB)']];
+ const overview = snapshot.portalOverview;
+ const scope = overview ? 'Semua formasi SSCASN' : 'Cakupan CPNS 2026';
+ const metrics = [
+   ['building', 'Instansi', overview?.agencies ?? names.length, scope],
+   ['people', overview ? 'Total formasi SSCASN' : 'Entri formasi tercatat', overview?.entries ?? total, scope],
+   ['clock', 'Sisa waktu pendaftaran', daysUntilDeadline(), 'Hari kalender (WIB)']
+ ];
+ $('metrics').style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))';
  $('metrics').innerHTML=metrics.map(([i,t,v,n])=>'<article class="metric"><i>'+icon(i)+'</i><label>'+t+'</label><strong>'+v.toLocaleString('id-ID')+'</strong><small>'+n+'</small></article>').join('');
  $('stamp').textContent=source;
  $('agencies').replaceChildren();
- for(const name of ['', ...ministries,...names.filter(n=>!ministries.includes(n))]){
+ for(const name of ['', ...names]){
    const active = selectedAgency === name;
    const label = name ? name + ' · ' + countText(totals[name]) : 'Semua instansi';
    const button = element('button',label,active?'chip on':'chip');
@@ -188,9 +193,11 @@ function render(){
  const totals = snapshot.live ? detailCounts : portalTotals;
  const names = [...new Set([...Object.keys(totals), ...Object.keys(detailCounts)])].sort((a,b)=>a.localeCompare(b,'id'));
  if (selectedAgency && !names.includes(selectedAgency)) selectedAgency = '';
- const source = snapshot.live
-   ? snapshot.origin + ' · ' + fmt(snapshot.time)
-   : 'Jumlah portal SSCASN · ' + officialCheck;
+ const source = snapshot.portalOverview
+   ? 'Data SSCASN · ' + fmt(snapshot.time)
+   : snapshot.live
+     ? 'Salinan CPNS 2026 · ' + fmt(snapshot.time)
+     : 'Rekap cadangan CPNS 2026 · ' + officialCheck;
  displayDirectory(totals, detailCounts, source);
  indexEducation(rows);
  fillSelect($('agency'), names, 'Semua instansi');
@@ -266,6 +273,9 @@ function render(){
 }
 function accept(data, origin, live = false) {
  if (data?.error !== false || !Array.isArray(data.data)) throw Error('Format data tidak sesuai.');
+ const portalOverview = live && data.data.every(row => typeof row?.instansi === 'string' && row.instansi.trim())
+   ? { entries: data.data.length, agencies: new Set(data.data.map(row => row.instansi.trim())).size }
+   : null;
  let rows = data.data
    .filter(row => /^seleksi casn nasional 2026$/i.test(String(row?.nama_event).trim())
      && /\b(?:cpns|pns)\b/i.test(String(row.jenis_pengadaan)))
@@ -290,24 +300,26 @@ function accept(data, origin, live = false) {
  const previousKeys = snapshot && rows.length === snapshot.rows.length ? rowKeys(snapshot.rows) : [];
  const changed = !snapshot || rows.length !== snapshot.rows.length
    || rowKeys(rows).some((key, index) => key !== previousKeys[index]);
- const sourceChanged = Boolean(snapshot?.live) !== live;
  const currentRows = changed ? rows : snapshot.rows;
- snapshot = { rows: currentRows, time: Date.now(), origin, live };
+ snapshot = { rows: currentRows, time: Date.now(), origin, live, portalOverview };
  const stored = save('cpns2026.national.records.v2', snapshot);
  const result = live
    ? (changed ? 'Formasi diperbarui dari SSCASN' : 'Formasi SSCASN belum berubah')
    : origin;
  $('status').textContent = result + ' · ' + rows.length.toLocaleString('id-ID') + ' entri CPNS 2026.'
    + (stored ? '' : ' Data tersedia selama halaman terbuka.');
- if (changed || sourceChanged) render();
- else if (live) $('stamp').textContent = origin + ' · ' + fmt(snapshot.time);
+ render();
 }
 const refreshInterval = 5 * 60 * 1000;
 let lastAttempt = 0;
 let checking=false;
 async function refresh(){if(checking)return;checking=true;lastAttempt=Date.now();$('refresh').disabled=true;$('status').textContent='Memeriksa layanan formasi SSCASN…';try{
  const res=await fetch(endpoint,{signal:AbortSignal.timeout(15000),credentials:'omit',cache:'no-store'});if(!res.ok)throw Error();accept(await res.json(),'Data SSCASN terverifikasi', true)
- }catch{$('status').textContent='Sinkronisasi langsung dengan SSCASN gagal.'+(snapshot?' Menampilkan salinan '+fmt(snapshot.time)+'.':' Coba lagi melalui tombol Perbarui data.')}
+ }catch{
+   if (snapshot?.portalOverview) $('stamp').textContent = 'Salinan terakhir SSCASN · ' + fmt(snapshot.time);
+   $('status').textContent = 'Sinkronisasi langsung dengan SSCASN gagal.'
+     + (snapshot ? ' Menampilkan data cadangan.' : ' Coba lagi melalui tombol Perbarui data.');
+ }
  finally{$('checked').textContent='Percobaan sinkronisasi terakhir · '+fmt(Date.now());checking=false;$('refresh').disabled=false}}
 $('watchForm').onsubmit=e=>{e.preventDefault();const w=$('watchInput').value.trim();if(w)addWatch(w);$('watchInput').value=''};
 const routeFields={jurusan:'education',jenis:'formation',jenjang:'level',q:'query',lokasi:'place',unit:'unit',sort:'sort'};
