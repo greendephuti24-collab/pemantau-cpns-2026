@@ -29,13 +29,17 @@ const announcementSources = {
  'Kementerian Luar Negeri': 'https://e-casn.kemlu.go.id/pengumuman/detail/343243399'
 };
 let selectedAgency = '';
+const registrationDeadline = Date.parse('2026-12-21');
+const wibCalendar = new Intl.DateTimeFormat('sv-SE', {timeZone:'Asia/Jakarta', dateStyle:'short'});
+function daysUntilDeadline() {
+ return Math.max(0, (registrationDeadline - Date.parse(wibCalendar.format(new Date()))) / 86_400_000);
+}
 function displayDirectory(totals, detailCounts, source){
  const names = Object.keys(totals).sort((a,b)=>a.localeCompare(b,'id'));
  const total = Object.values(totals).reduce((sum, count)=>sum + count, 0);
- const forest = totals['Kementerian Kehutanan'] ?? 0;
  const totalLabel = snapshot.live ? 'CPNS 2026' : 'Seleksi CASN Nasional 2026';
  const ministries=names.filter(n=>/^kementerian /i.test(n));
- const metrics=[['building','Instansi tercantum',names.length,'Seleksi nasional 2026'],['building','Kementerian',ministries.length,'Dalam daftar instansi'],['people','Entri formasi',total,totalLabel],['people','Entri Kemenhut',forest,'Kementerian Kehutanan']];
+ const metrics=[['building','Instansi tercantum',names.length,'Seleksi nasional 2026'],['building','Kementerian',ministries.length,'Dalam daftar instansi'],['people','Entri formasi',total,totalLabel],['clock','Sisa waktu pendaftaran',daysUntilDeadline(),'Hari kalender (WIB)']];
  $('metrics').innerHTML=metrics.map(([i,t,v,n])=>'<article class="metric"><i>'+icon(i)+'</i><label>'+t+'</label><strong>'+v.toLocaleString('id-ID')+'</strong><small>'+n+'</small></article>').join('');
  $('stamp').textContent=source;
  $('agencies').replaceChildren();
