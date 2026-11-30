@@ -88,6 +88,46 @@ function indexEducation(rows) {
    lastLevel=level;
  }
 }
+function placement(row) {
+ const parts = String(row.lokasi_formasi ?? '').split('|').map(part => part.trim()).filter(Boolean);
+ if (parts.length <= 1) return { location: parts[0] ?? '', unit: '' };
+ return {
+   location: parts.slice(1, Math.max(2, parts.length - 1)).join(' | '),
+   unit: parts.at(-1)
+ };
+}
+const sortedOptions = values => [...new Set(values.filter(Boolean))].sort((a,b)=>a.localeCompare(b,'id'));
+let placementByRow = new Map();
+let placementRows;
+let legacyPlace = '';
+function updatePlacementFilters(rows) {
+ if (placementRows !== rows) {
+   placementRows = rows;
+   placementByRow = new Map(rows.map(row => [row, placement(row)]));
+ }
+ const scoped = rows.filter(row => !selectedAgency || row.instansi === selectedAgency);
+ const locations = sortedOptions(scoped.map(row => placementByRow.get(row).location));
+ const place = $('place');
+ const exactLocations = new Set(locations);
+ if (legacyPlace && !locations.includes(legacyPlace)
+   && scoped.some(row => normalize(row.lokasi_formasi).includes(normalize(legacyPlace)))) {
+   locations.unshift(legacyPlace);
+ }
+ fillSelect(place, locations, 'Semua lokasi');
+ if (legacyPlace) {
+   place.value = locations.includes(legacyPlace) ? legacyPlace : '';
+   if (!place.value) legacyPlace = '';
+ }
+ const selectedPlace = place.value;
+ if (exactLocations.has(selectedPlace)) legacyPlace = '';
+ const filterPlace = row => !selectedPlace || (legacyPlace
+   ? normalize(row.lokasi_formasi).includes(normalize(selectedPlace))
+   : placementByRow.get(row).location === selectedPlace);
+ const units = sortedOptions(scoped.filter(filterPlace).map(row => placementByRow.get(row).unit));
+ fillSelect($('unit'), units, 'Semua unit kerja');
+ $('unit').disabled = !units.length;
+ return filterPlace;
+}
 function render(){
  const q=normalize($('query').value);
  if(!snapshot) return;
@@ -104,7 +144,8 @@ function render(){
  indexEducation(rows);
  fillSelect($('agency'), names, 'Semua instansi');
  $('agency').value=selectedAgency;
- const place=normalize($('place').value);
+ const matchesLocation = updatePlacementFilters(rows);
+ const unit = $('unit').value;
  const selected=$('education').value, level=$('level').value, formation=$('formation').value;
  const scopedDetails = selectedAgency ? detailCounts[selectedAgency] ?? 0 : rows.length;
  const scopedTotal = selectedAgency ? totals[selectedAgency] : Object.values(totals).reduce((sum, count)=>sum + count, 0);
@@ -118,7 +159,7 @@ function render(){
  const jobTotals=new Map();
  for(const row of rows){
    if(selectedAgency && row.instansi!==selectedAgency) continue;
-   if(place && !normalize(row.lokasi_formasi).includes(place)) continue;
+   if (!matchesLocation(row) || (unit && placementByRow.get(row).unit !== unit)) continue;
    if(formation && row.jenis_formasi!==formation) continue;
    if(level && !educationByRow.get(row).some(label=>educationLevel(label)===level)) continue;
    if(selected && !matchedQualification(educationByRow.get(row),selected)) continue;
@@ -149,6 +190,8 @@ function render(){
        for(const r of group.slice(offset,offset+30)){
          const item=element('article','','row');
          item.append(element('strong',r.instansi),element('p',r.lokasi_formasi),element('small',[r.jenis_formasi,'Kebutuhan: '+r.jumlah].filter(Boolean).join(' · ')),element('small',selected?'Kualifikasi yang cocok: '+matchedQualification(educationByRow.get(r),selected):level?educationByRow.get(r).filter(label=>educationLevel(label)===level).join(' | '):r.nama_pendidikan));
+         const unitName = placementByRow.get(r).unit;
+         if (unitName) item.append(element('small', 'Unit kerja: ' + unitName));
          const watch=element('button',watches.some(w=>normalize(w)===normalize(r.instansi))?'Dipantau':'Pantau instansi');
          watch.onclick=()=>addWatch(r.instansi);item.append(watch);details.append(item);
        }
@@ -197,7 +240,7 @@ async function refresh(){if(checking)return;checking=true;lastAttempt=Date.now()
  }catch{$('status').textContent='Sinkronisasi langsung dengan SSCASN gagal.'+(snapshot?' Menampilkan salinan '+fmt(snapshot.time)+'.':' Coba lagi melalui tombol Perbarui data.')}
  finally{$('checked').textContent='Percobaan sinkronisasi terakhir · '+fmt(Date.now());checking=false;$('refresh').disabled=false}}
 $('watchForm').onsubmit=e=>{e.preventDefault();const w=$('watchInput').value.trim();if(w)addWatch(w);$('watchInput').value=''};
-const routeFields={jurusan:'education',jenis:'formation',jenjang:'level',q:'query',lokasi:'place',sort:'sort'};
+const routeFields={jurusan:'education',jenis:'formation',jenjang:'level',q:'query',lokasi:'place',unit:'unit',sort:'sort'};
 function applyFilters(){
  render();
  const params=new URLSearchParams();
@@ -221,16 +264,25 @@ function restoreFilters(){
  $('education').value=major;
  $('formation').value=(params.get('jenis')||'').toUpperCase();
  selectedAgency=params.get('instansi')||'';
- $('place').value=params.get('lokasi')||'';
+ $('place').value = '';
+ $('unit').value = '';
+ legacyPlace = params.get('lokasi') || '';
+ updatePlacementFilters(snapshot.rows);
+ $('unit').value = params.get('unit') || '';
  $('query').value=params.get('q')||'';
  $('sort').value=params.get('sort')==='jumlah'?'jumlah':'nama';
  render();
  $('formasi').scrollIntoView();
 }
-for(const id of ['formation','level','education','sort']) $(id).onchange=applyFilters;
+for(const id of ['formation','level','education','sort','unit']) $(id).onchange=applyFilters;
 $('agency').onchange=()=>{selectedAgency=$('agency').value;applyFilters()};
 $('clearFilters').onclick=()=>{history.replaceState(null,'','#/formasi');restoreFilters()};
-for(const id of ['query','place']) $(id).oninput=applyFilters;
+$('query').oninput=applyFilters;
+$('place').onchange=()=>{
+ legacyPlace = '';
+ $('unit').value = '';
+ applyFilters();
+};
 window.addEventListener('hashchange',restoreFilters);
 $('refresh').onclick=refresh;
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{accept(JSON.parse(await f.text()),'Salinan yang diimpor')}catch{$('status').textContent='Impor gagal. Pilih JSON daftar formasi dari SSCASN.'}e.target.value=''};
