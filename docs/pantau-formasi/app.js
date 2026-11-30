@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const paths={radar:'M3 12a9 9 0 1 0 9-9 M7 12a5 5 0 1 0 5-5 M12 12l8-8',external:'M14 3h7v7 M21 3l-11 11 M10 5H4v15h15v-6',sync:'M20 7a9 9 0 0 0-15-1L3 9m0-6v6h6 M4 17a9 9 0 0 0 15 1l2-3m0 6v-6h-6',search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',bookmark:'M5 3h14v18l-7-5-7 5z',signal:'M3 20h2v-4H3z M10 20h2V9h-2z M17 20h2V3h-2z',building:'M2 8l10-6 10 6z M4 21h16 M6 11v7m6-7v7m6-7v7',people:'M15 21v-3a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v3 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M16 4a4 4 0 0 1 0 7m1 4a4 4 0 0 1 4 4',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6m10-6v6',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2'};
 function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'}
 document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
-const verifiedTime = Date.parse('2026-11-28T22:57:00+07:00');
+const verifiedTime = Date.parse('2026-11-30T17:09:00+07:00');
 const portalTotals = {
  'Badan Gizi Nasional': 552,
  'Badan Pemeriksa Keuangan': 51,
@@ -23,6 +23,11 @@ const portalTotals = {
 };
 const officialCheck = '30 November 2026';
 const countText = count => count.toLocaleString('id-ID');
+const announcementSources = {
+ 'Kementerian Keuangan': 'https://rekrutmen.kemenkeu.go.id/pengumuman/fc64ddd7-7a0d-40a1-9f47-07e5f11396ef',
+ 'Kementerian Pertanian': 'https://casn.pertanian.go.id/2026/formasi',
+ 'Kementerian Luar Negeri': 'https://e-casn.kemlu.go.id/pengumuman/detail/343243399'
+};
 let selectedAgency = '';
 function displayDirectory(totals, detailCounts, source){
  const names = Object.keys(totals).sort((a,b)=>a.localeCompare(b,'id'));
@@ -235,6 +240,13 @@ function render(){
          const { unit, locations } = placementByRow.get(r);
          if (locations.length) item.append(element('small', 'Kota/provinsi: ' + locations.join(', ')));
          if (unit) item.append(element('small', 'Unit kerja: ' + unit));
+         if (announcementSources[r.instansi]) {
+           const link = element('a', 'Pengumuman resmi instansi');
+           link.href = announcementSources[r.instansi];
+           link.target = '_blank';
+           link.rel = 'noopener';
+           item.append(link);
+         }
          const watch=element('button',watches.some(w=>normalize(w)===normalize(r.instansi))?'Dipantau':'Pantau instansi');
          watch.onclick=()=>addWatch(r.instansi);item.append(watch);details.append(item);
        }
@@ -250,13 +262,22 @@ function render(){
 }
 function accept(data, origin, live = false) {
  if (data?.error !== false || !Array.isArray(data.data)) throw Error('Format data tidak sesuai.');
- const rows = data.data
+ let rows = data.data
    .filter(row => /^seleksi casn nasional 2026$/i.test(String(row?.nama_event).trim())
      && /\b(?:cpns|pns)\b/i.test(String(row.jenis_pengadaan)))
    .map(({instansi, nama_jabatan, nama_pendidikan, lokasi_formasi, jumlah, jenis_formasi}) =>
      ({instansi, nama_jabatan, nama_pendidikan, lokasi_formasi, jumlah, jenis_formasi}));
  if (!rows.length || rows.some(row => !row.instansi?.trim() || !row.nama_jabatan?.trim())) {
    throw Error('Data CPNS 2026 tidak lengkap.');
+ }
+ if (live && snapshot) {
+   const present = new Set(rows.map(row => row.instansi));
+   const supplements = snapshot.rows.filter(row => !present.has(row.instansi) && announcementSources[row.instansi]);
+   if (supplements.length) {
+     rows = rows.concat(supplements);
+     live = false;
+     origin = 'Data SSCASN dan pengumuman resmi instansi';
+   }
  }
  const rowKeys = records => records.map(row => JSON.stringify([
    row.instansi, row.nama_jabatan, row.nama_pendidikan, row.lokasi_formasi,
@@ -269,7 +290,9 @@ function accept(data, origin, live = false) {
  const currentRows = changed ? rows : snapshot.rows;
  snapshot = { rows: currentRows, time: Date.now(), origin, live };
  const stored = save('cpns2026.national.records.v2', snapshot);
- const result = live ? (changed ? 'Formasi diperbarui dari SSCASN' : 'Formasi SSCASN belum berubah') : origin;
+ const result = live
+   ? (changed ? 'Formasi diperbarui dari SSCASN' : 'Formasi SSCASN belum berubah')
+   : origin;
  $('status').textContent = result + ' · ' + rows.length.toLocaleString('id-ID') + ' entri CPNS 2026.'
    + (stored ? '' : ' Data tersedia selama halaman terbuka.');
  if (changed || sourceChanged) render();
@@ -336,11 +359,11 @@ window.addEventListener('online', () => { if (!document.hidden) refresh(); });
 if(!snapshot || snapshot.time < verifiedTime) {
  snapshot=null;
  try {
-   const response=await fetch('./nasional-2026.json');
+   const response=await fetch('./nasional-2026.json?v=7243');
    if(!response.ok) throw Error();
    const {values,rows}=await response.json();
    const fields=Object.keys(values);
-   snapshot={time:verifiedTime,origin:'Salinan SSCASN',rows:rows.map(entry=>{
+   snapshot={time:verifiedTime,origin:'Salinan SSCASN dan pengumuman resmi instansi',rows:rows.map(entry=>{
      const row={jumlah:entry[fields.length]};
      fields.forEach((field,index)=>row[field]=values[field][entry[index]]);
      return row;
