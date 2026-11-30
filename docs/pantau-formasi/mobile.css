@@ -1,0 +1,92 @@
+.metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.criteria > div, .layout > *, .metric {
+  min-width: 0;
+}
+:focus-visible {
+  outline: 2px solid #1269bc;
+  outline-offset: 3px;
+}
+@media (max-width: 700px) {
+  body {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+  .wrap {
+    width: min(100% - 28px, 600px);
+  }
+  .bar {
+    min-height: 64px;
+    padding-top: 0;
+    padding-top: env(safe-area-inset-top);
+  }
+  .bar nav {
+    position: fixed;
+    z-index: 10;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    padding: 6px max(8px, env(safe-area-inset-right))
+      calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    border-top: 1px solid #dae2eb;
+    background: #fff;
+    box-shadow: 0 -4px 18px #102e5c12;
+  }
+  .bar nav a {
+    display: grid;
+    place-items: center;
+    min-height: 48px;
+    padding: 4px;
+    border-radius: 10px;
+    text-align: center;
+    color: #174775;
+  }
+  .bar nav a:hover, .bar nav a:focus-visible {
+    background: #e7f0ff;
+  }
+  .hero h1 {
+    font-size: clamp(30px, 9vw, 52px);
+    letter-spacing: -0.04em;
+  }
+  .hero p br {
+    display: none;
+  }
+  .hero button, .portal, .chip, .row button, .watch button,
+  .filter-actions select, .criteria select, #education, .search, form button {
+    min-height: 44px;
+  }
+  .portal {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .criteria select, #education, .filter-actions select, input {
+    font-size: 16px;
+  }
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metrics .metric:last-child {
+    grid-column: 1 / -1;
+  }
+  .metric label {
+    font-size: 14px;
+  }
+  .job summary {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  .row, .watch, .source {
+    overflow-wrap: anywhere;
+  }
+  .search {
+    margin-top: 10px;
+  }
+  footer {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}

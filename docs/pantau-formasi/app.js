@@ -44,7 +44,6 @@ function displayDirectory(totals, detailCounts, source){
    ['people', overview ? 'Total formasi SSCASN' : 'Entri formasi tercatat', overview?.entries ?? total, scope],
    ['clock', 'Sisa waktu pendaftaran', daysUntilDeadline(), 'Hari kalender (WIB)']
  ];
- $('metrics').style.gridTemplateColumns = 'repeat(auto-fit, minmax(min(100%, 145px), 1fr))';
  $('metrics').innerHTML=metrics.map(([i,t,v,n])=>'<article class="metric"><i>'+icon(i)+'</i><label>'+t+'</label><strong>'+v.toLocaleString('id-ID')+'</strong><small>'+n+'</small></article>').join('');
  $('stamp').textContent=source;
  $('agencies').replaceChildren();
