@@ -41,6 +41,12 @@ def build(out_dir, db_path, cfg, do_fetch=False, source=None):
         data_out = out / "data"
         data_out.mkdir(parents=True, exist_ok=True)
 
+        pantau_source = ROOT / "docs" / "pantau-formasi"
+        pantau_output = out / pantau_source.name
+        if pantau_output.resolve() != pantau_source:
+            shutil.copytree(pantau_source, pantau_output, dirs_exist_ok=True)
+
+
         # Salin aset web + tambahkan cache-buster ?v=<hash> agar browser HP langsung memuat versi terbaru
         for name in ("app.css", "app.js"):
             shutil.copy2(ROOT / "web" / name, out / name)
