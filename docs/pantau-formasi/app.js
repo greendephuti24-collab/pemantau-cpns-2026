@@ -3,17 +3,23 @@ const $=id=>document.getElementById(id);
 const paths={radar:'M3 12a9 9 0 1 0 9-9 M7 12a5 5 0 1 0 5-5 M12 12l8-8',external:'M14 3h7v7 M21 3l-11 11 M10 5H4v15h15v-6',sync:'M20 7a9 9 0 0 0-15-1L3 9m0-6v6h6 M4 17a9 9 0 0 0 15 1l2-3m0 6v-6h-6',search:'M16 16l5 5 M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',bookmark:'M5 3h14v18l-7-5-7 5z',signal:'M3 20h2v-4H3z M10 20h2V9h-2z M17 20h2V3h-2z',building:'M2 8l10-6 10 6z M4 21h16 M6 11v7m6-7v7m6-7v7',people:'M15 21v-3a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v3 M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0 M16 4a4 4 0 0 1 0 7m1 4a4 4 0 0 1 4 4',calendar:'M3 5h18v16H3z M3 10h18 M7 2v6m10-6v6',clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0 M12 6v6l4 2'};
 function icon(k){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>'}
 document.querySelectorAll('[data-i]').forEach(el=>el.innerHTML=icon(el.dataset.i));
-const verifiedTime = Date.parse('2026-11-30T17:09:00+07:00');
+const verifiedTime = Date.parse('2026-12-01T06:32:00+07:00');
 const portalTotals = {
  'Badan Gizi Nasional': 552,
+ 'Badan Intelijen Negara': 202,
  'Badan Pemeriksa Keuangan': 51,
  'Badan Pengawasan Keuangan dan Pembangunan': 27,
+ 'Badan Pusat Statistik': 135,
  'Badan Siber dan Sandi Negara': 2,
  'Kejaksaan Republik Indonesia': 30,
+ 'Kementerian Agama': 2319,
  'Kementerian Hak Asasi Manusia': 16,
  'Kementerian Hukum': 53,
+ 'Kementerian Imigrasi dan Pemasyarakatan': 206,
  'Kementerian Kehutanan': 3782,
  'Kementerian Kelautan dan Perikanan': 606,
+ 'Kementerian Kependudukan Dan Pembangunan Keluarga/Badan Kependudukan Dan Keluarga Berencana Nasional': 173,
+ 'Kementerian Kesehatan': 9922,
  'Kementerian Keuangan': 158,
  'Kementerian Koperasi': 274,
  'Kementerian Luar Negeri': 24,
@@ -21,7 +27,6 @@ const portalTotals = {
  'Kepolisian Negara': 633,
  'Mahkamah Agung RI': 22
 };
-const officialCheck = '30 November 2026';
 const countText = count => count.toLocaleString('id-ID');
 const announcementSources = {
  'Kementerian Keuangan': 'https://rekrutmen.kemenkeu.go.id/pengumuman/fc64ddd7-7a0d-40a1-9f47-07e5f11396ef',
@@ -37,11 +42,10 @@ function daysUntilDeadline() {
 function displayDirectory(totals, detailCounts, source){
  const names = Object.keys(totals).sort((a,b)=>a.localeCompare(b,'id'));
  const total = Object.values(totals).reduce((sum, count)=>sum + count, 0);
- const overview = snapshot.portalOverview;
- const scope = overview ? 'Semua formasi SSCASN' : 'Cakupan CPNS 2026';
+ const scope = 'Seleksi CASN Nasional 2026';
  const metrics = [
-   ['building', 'Instansi', overview?.agencies ?? names.length, scope],
-   ['people', overview ? 'Total formasi SSCASN' : 'Entri formasi tercatat', overview?.entries ?? total, scope],
+   ['building', 'Instansi', names.length, scope],
+   ['people', 'Total formasi SSCASN', total, scope],
    ['clock', 'Sisa waktu pendaftaran', daysUntilDeadline(), 'Hari kalender (WIB)']
  ];
  $('metrics').innerHTML=metrics.map(([i,t,v,n])=>'<article class="metric"><i>'+icon(i)+'</i><label>'+t+'</label><strong>'+v.toLocaleString('id-ID')+'</strong><small>'+n+'</small></article>').join('');
@@ -64,7 +68,7 @@ const fmt=d=>new Date(d).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateSty
 const normalize=s=>String(s??'').toLocaleLowerCase('id').trim();
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
-let snapshot=read('cpns2026.national.records.v2',null), watches=read('cpns2026.watch.v1',['Kementerian Kehutanan']);
+let snapshot=read('cpns2026.national.records.v3',null), watches=read('cpns2026.watch.v1',['Kementerian Kehutanan']);
 function element(tag,txt,cls){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
 function addWatch(name){if(!watches.some(w=>normalize(w)===normalize(name)))watches.push(name);save('cpns2026.watch.v1',watches);render()}
 let indexedRows, educationByRow, labelsByLevel, lastLevel;
@@ -189,14 +193,10 @@ function render(){
  const rows=snapshot.rows;
  const detailCounts = Object.create(null);
  for (const row of rows) detailCounts[row.instansi] = (detailCounts[row.instansi] ?? 0) + 1;
- const totals = snapshot.live ? detailCounts : portalTotals;
+ const totals = snapshot.portalCounts ?? portalTotals;
  const names = [...new Set([...Object.keys(totals), ...Object.keys(detailCounts)])].sort((a,b)=>a.localeCompare(b,'id'));
  if (selectedAgency && !names.includes(selectedAgency)) selectedAgency = '';
- const source = snapshot.portalOverview
-   ? 'Data SSCASN · ' + fmt(snapshot.time)
-   : snapshot.live
-     ? 'Salinan CPNS 2026 · ' + fmt(snapshot.time)
-     : 'Rekap cadangan CPNS 2026 · ' + officialCheck;
+ const source = 'Rekap SSCASN · ' + fmt(snapshot.portalCounts ? snapshot.time : verifiedTime);
  displayDirectory(totals, detailCounts, source);
  indexEducation(rows);
  fillSelect($('agency'), names, 'Semua instansi');
@@ -272,25 +272,22 @@ function render(){
 }
 function accept(data, origin, live = false) {
  if (data?.error !== false || !Array.isArray(data.data)) throw Error('Format data tidak sesuai.');
- const portalOverview = live && data.data.every(row => typeof row?.instansi === 'string' && row.instansi.trim())
-   ? { entries: data.data.length, agencies: new Set(data.data.map(row => row.instansi.trim())).size }
-   : null;
- let rows = data.data
-   .filter(row => /^seleksi casn nasional 2026$/i.test(String(row?.nama_event).trim())
-     && /\b(?:cpns|pns)\b/i.test(String(row.jenis_pengadaan)))
+ const nationalRows = data.data.filter(row =>
+   /^seleksi casn nasional 2026$/i.test(String(row?.nama_event).trim()));
+ const portalCounts = Object.create(null);
+ if (live) {
+   for (const row of nationalRows) {
+     const agency = row.instansi?.trim();
+     if (!agency) throw Error('Nama instansi SSCASN tidak lengkap.');
+     portalCounts[agency] = (portalCounts[agency] ?? 0) + 1;
+   }
+ }
+ const rows = nationalRows
+   .filter(row => /\b(?:cpns|pns)\b/i.test(String(row.jenis_pengadaan)))
    .map(({instansi, nama_jabatan, nama_pendidikan, lokasi_formasi, jumlah, jenis_formasi}) =>
-     ({instansi, nama_jabatan, nama_pendidikan, lokasi_formasi, jumlah, jenis_formasi}));
+     ({instansi: instansi?.trim(), nama_jabatan, nama_pendidikan, lokasi_formasi, jumlah, jenis_formasi}));
  if (!rows.length || rows.some(row => !row.instansi?.trim() || !row.nama_jabatan?.trim())) {
    throw Error('Data CPNS 2026 tidak lengkap.');
- }
- if (live && snapshot) {
-   const present = new Set(rows.map(row => row.instansi));
-   const supplements = snapshot.rows.filter(row => !present.has(row.instansi) && announcementSources[row.instansi]);
-   if (supplements.length) {
-     rows = rows.concat(supplements);
-     live = false;
-     origin = 'Data SSCASN dan pengumuman resmi instansi';
-   }
  }
  const rowKeys = records => records.map(row => JSON.stringify([
    row.instansi, row.nama_jabatan, row.nama_pendidikan, row.lokasi_formasi,
@@ -300,8 +297,8 @@ function accept(data, origin, live = false) {
  const changed = !snapshot || rows.length !== snapshot.rows.length
    || rowKeys(rows).some((key, index) => key !== previousKeys[index]);
  const currentRows = changed ? rows : snapshot.rows;
- snapshot = { rows: currentRows, time: Date.now(), origin, live, portalOverview };
- const stored = save('cpns2026.national.records.v2', snapshot);
+ snapshot = { rows: currentRows, time: Date.now(), origin, portalCounts: live ? portalCounts : null };
+ const stored = save('cpns2026.national.records.v3', snapshot);
  const result = live
    ? (changed ? 'Formasi diperbarui dari SSCASN' : 'Formasi SSCASN belum berubah')
    : origin;
@@ -315,9 +312,8 @@ let checking=false;
 async function refresh(){if(checking)return;checking=true;lastAttempt=Date.now();$('refresh').disabled=true;$('status').textContent='Memeriksa layanan formasi SSCASN…';try{
  const res=await fetch(endpoint,{signal:AbortSignal.timeout(15000),credentials:'omit',cache:'no-store'});if(!res.ok)throw Error();accept(await res.json(),'Data SSCASN terverifikasi', true)
  }catch{
-   if (snapshot?.portalOverview) $('stamp').textContent = 'Salinan terakhir SSCASN · ' + fmt(snapshot.time);
    $('status').textContent = 'Sinkronisasi langsung dengan SSCASN gagal.'
-     + (snapshot ? ' Menampilkan data cadangan.' : ' Coba lagi melalui tombol Perbarui data.');
+     + (snapshot ? ' Menampilkan rekap terakhir dan rincian yang tersedia.' : ' Coba lagi melalui tombol Perbarui data.');
  }
  finally{$('checked').textContent='Percobaan sinkronisasi terakhir · '+fmt(Date.now());checking=false;$('refresh').disabled=false}}
 $('watchForm').onsubmit=e=>{e.preventDefault();const w=$('watchInput').value.trim();if(w)addWatch(w);$('watchInput').value=''};
