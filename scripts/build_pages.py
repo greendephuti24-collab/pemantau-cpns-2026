@@ -1,8 +1,9 @@
-"""Bangun situs statis untuk GitHub Pages dari database pemantau (atau langsung dari API BKN)."""
+"""Bangun situs statis untuk GitHub Pages dari API BKN, database lokal, atau nasional-2026.json."""
 
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -11,8 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from pemantau import config
-from pemantau.monitor import Monitor
-from pemantau.store import Store
+from pemantau.monitor import Monitor, fetch
+from pemantau.store import Store, normalize_rows
 
 FORMASI_FIELDS = [
     "key", "instansi", "nama_event", "jenis_pengadaan", "jenis_formasi", "jabatan_kode",
@@ -26,16 +27,127 @@ def dump_json(path, obj):
     path.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def build(out_dir, db_path, cfg, do_fetch=False, source=None):
+def infer_jenjang(pend):
+    """Tebak label group_pendidikan dari string nama_pendidikan saat sumber tidak menyertakannya."""
+    if not pend:
+        return None
+    u = pend.upper()
+    groups = []
+    if re.search(r"\b(SLTA|SMA|SMK|MA|MADRASAH ALIYAH)\b", u):
+        groups.append("SLTA | SLTA Kejuruan")
+    if re.search(r"\bD-I\b", u):
+        groups.append("Diploma I")
+    if re.search(r"\bD-II\b", u):
+        groups.append("Diploma II")
+    if re.search(r"\b(D-III|DIPLOMA III|AKADEMI)\b", u):
+        groups.append("Diploma III/Sarjana Muda")
+    if re.search(r"\b(D-IV|DIPLOMA IV)\b", u):
+        groups.append("Diploma IV")
+    if re.search(r"\b(S-1|SARJANA)\b", u):
+        groups.append("S-1/Sarjana")
+    if re.search(r"\b(PROFESI|DOKTER|APOTEKER|NERS|BIDAN|PSIKOLOG|SPESIALIS|PPDS)\b", u):
+        groups.append("Profesi")
+    if re.search(r"\b(S-2|MAGISTER)\b", u):
+        groups.append("S-2")
+    if re.search(r"\b(S-3|DOKTOR)\b", u):
+        groups.append("S-3")
+    return " | ".join(groups) if groups else None
+
+
+def load_nasional_fallback(path, existing_by_sig=None):
+    """Konversi docs/pantau-formasi/nasional-2026.json menjadi daftar baris berformat BKN."""
+    d = json.loads(Path(path).read_text(encoding="utf-8"))
+    vals = d["values"]
+    insts = vals["instansi"]
+    jabs = vals["nama_jabatan"]
+    pends = vals["nama_pendidikan"]
+    loks = vals["lokasi_formasi"]
+    jenises = vals["jenis_formasi"]
+    existing_by_sig = existing_by_sig or {}
+
+    out = []
+    for idx, row in enumerate(d["rows"]):
+        inst = insts[row[0]]
+        jab = jabs[row[1]]
+        pend = pends[row[2]] or None
+        lok = loks[row[3]] or ""
+        jenis = jenises[row[4]] or "UMUM"
+        jumlah = int(row[5] or 0)
+        # Cocokkan dengan detail lama (gaji, jobdesc, usia, persyaratan) jika ada
+        sig = (inst, jab, jenis, pend or "", jumlah)
+        prev = existing_by_sig.get(sig)
+        out.append({
+            "id": (prev["id"] if prev else None) or f"nas-{idx}",
+            "event_id": (prev["event_id"] if prev else None) or "casn-nasional-2026",
+            "nama_event": "Seleksi CASN Nasional 2026",
+            "instansi": inst,
+            "jenis_pengadaan": "CPNS",
+            "jenis_formasi": jenis,
+            "jabatan_kode": (prev["jabatan_kode"] if prev else None) or f"NAS-{idx}",
+            "nama_jabatan": jab,
+            "lokasi_formasi": lok,
+            "jumlah": jumlah,
+            "group_pendidikan": (prev["group_pendidikan"] if prev else None) or infer_jenjang(pend),
+            "nama_pendidikan": pend,
+            "periode": 1,
+            "usia_min": prev["usia_min"] if prev else None,
+            "usia_max": prev["usia_max"] if prev else None,
+            "penghasilan_min": prev["gaji_min"] if prev else None,
+            "penghasilan_max": prev["gaji_max"] if prev else None,
+            "is_butuh_str": prev["butuh_str"] if prev else 0,
+            "is_disabilitas": prev["disabilitas"] if prev else None,
+            "jobdesc": prev["jobdesc"] if prev else None,
+            "persyaratan": prev["persyaratan"] if prev else [],
+        })
+    raw_bytes = Path(path).read_bytes()
+    return hashlib.sha256(raw_bytes).hexdigest(), out
+
+
+def index_existing(store):
+    """Indeks ringkas data CPNS lama di DB untuk melengkapi gaji/jobdesc/syarat saat fallback."""
+    sy = {r["hash"]: json.loads(r["json"]) for r in store._all("SELECT hash, json FROM syarat")}
+    by_sig = {}
+    for r in store._all("SELECT * FROM formasi WHERE active=1 AND jenis_pengadaan='CPNS'"):
+        sig = (r["instansi"], r["nama_jabatan"], r["jenis_formasi"], r["nama_pendidikan"] or "", r["jumlah"])
+        if sig not in by_sig:
+            r["persyaratan"] = sy.get(r["syarat_hash"], []) if r["syarat_hash"] else []
+            by_sig[sig] = r
+    return by_sig
+
+
+def build(out_dir, db_path, cfg, do_fetch=False, source=None, use_nasional=False):
     if source:
         cfg["source_url"] = source
     store = Store(db_path)
     monitor = Monitor(store, cfg)
+    nasional_path = ROOT / "docs" / "pantau-formasi" / "nasional-2026.json"
     try:
-        if do_fetch or not store.last_ok_run():
-            res = monitor.run_once("pages")
-            if not res.get("ok") and not store.last_ok_run():
-                raise RuntimeError(f"Gagal mengambil data awal: {res.get('error')}")
+        fetched_live = False
+        if do_fetch:
+            try:
+                body_hash, raw = fetch(cfg["source_url"], cfg.get("fetch_timeout_seconds", 180))
+                cpns = [r for r in raw if r.get("jenis_pengadaan") == "CPNS"
+                        or r.get("nama_event") == "Seleksi CASN Nasional 2026"]
+                if cpns:
+                    recs, sy = normalize_rows(cpns)
+                    store.ingest(recs, sy, {"source": "bkn-live", "body_hash": body_hash})
+                    fetched_live = True
+                    print(f"Data live BKN berhasil diambil: {len(recs)} baris CPNS.")
+            except Exception as e:
+                print(f"Peringatan: gagal mengambil data live BKN ({e}); beralih ke fallback lokal.",
+                      file=sys.stderr)
+
+        if (use_nasional or (do_fetch and not fetched_live) or not store.last_ok_run()) and nasional_path.exists():
+            existing = index_existing(store)
+            body_hash, raw = load_nasional_fallback(nasional_path, existing)
+            last = store.last_ok_run()
+            if not last or last["body_hash"] != body_hash:
+                recs, sy = normalize_rows(raw)
+                store.ingest(recs, sy, {"source": "nasional-2026", "body_hash": body_hash})
+                print(f"Data disinkronkan dari nasional-2026.json: {len(recs)} baris CPNS.")
+
+        if not store.last_ok_run():
+            raise RuntimeError("Tidak ada data formasi yang bisa dibangun.")
 
         out = Path(out_dir)
         data_out = out / "data"
@@ -43,9 +155,8 @@ def build(out_dir, db_path, cfg, do_fetch=False, source=None):
 
         pantau_source = ROOT / "docs" / "pantau-formasi"
         pantau_output = out / pantau_source.name
-        if pantau_output.resolve() != pantau_source:
+        if pantau_source.exists() and pantau_output.resolve() != pantau_source.resolve():
             shutil.copytree(pantau_source, pantau_output, dirs_exist_ok=True)
-
 
         # Salin aset web + tambahkan cache-buster ?v=<hash> agar browser HP langsung memuat versi terbaru
         for name in ("app.css", "app.js"):
@@ -90,7 +201,8 @@ def build(out_dir, db_path, cfg, do_fetch=False, source=None):
         sy = {r["hash"]: json.loads(r["json"]) for r in store._all("SELECT hash, json FROM syarat")}
         dump_json(data_out / "syarat.json", sy)
 
-        print(f"Situs statis dibangun di {out} ({len(rows)} formasi, {len(sy)} grup syarat).")
+        sm = store.summary()
+        print(f"Situs statis dibangun di {out} ({sm['formasi']} formasi, {sm['jumlah']} posisi, {sm['instansi_count']} instansi).")
     finally:
         store.close()
 
@@ -100,10 +212,12 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "docs"), help="folder output (bawaan ./docs)")
     ap.add_argument("--data", help="folder database SQLite")
     ap.add_argument("--fetch", action="store_true", help="ambil data terbaru dari BKN sebelum build")
+    ap.add_argument("--nasional", action="store_true", help="sinkronkan dari docs/pantau-formasi/nasional-2026.json")
     ap.add_argument("--source", help="override source_url")
     a = ap.parse_args()
     cfg = config.load()
-    build(a.out, config.data_dir(a.data) / "pemantau.db", cfg, do_fetch=a.fetch, source=a.source)
+    build(a.out, config.data_dir(a.data) / "pemantau.db", cfg,
+          do_fetch=a.fetch, source=a.source, use_nasional=a.nasional)
 
 
 if __name__ == "__main__":

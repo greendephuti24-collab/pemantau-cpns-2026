@@ -34,7 +34,7 @@ jobs:
 
       - name: Ambil data terbaru SSCASN & bangun situs statis
         run: |
-          python scripts/build_pages.py --fetch --out _site || cp -r docs _site
+          python scripts/build_pages.py --fetch --out _site
 
       - name: Siapkan Pages
         uses: actions/configure-pages@v5
