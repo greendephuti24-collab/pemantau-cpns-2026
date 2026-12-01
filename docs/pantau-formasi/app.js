@@ -29,6 +29,7 @@ const portalTotals = {
 };
 const countText = count => count.toLocaleString('id-ID');
 const announcementSources = {
+ 'Kementerian Kesehatan': 'https://casn.kemkes.go.id/KebutuhanTeknis.rpd',
  'Kementerian Keuangan': 'https://rekrutmen.kemenkeu.go.id/pengumuman/fc64ddd7-7a0d-40a1-9f47-07e5f11396ef',
  'Kementerian Pertanian': 'https://casn.pertanian.go.id/2026/formasi',
  'Kementerian Luar Negeri': 'https://e-casn.kemlu.go.id/pengumuman/detail/343243399'
@@ -68,7 +69,7 @@ const fmt=d=>new Date(d).toLocaleString('id-ID',{timeZone:'Asia/Jakarta',dateSty
 const normalize=s=>String(s??'').toLocaleLowerCase('id').trim();
 function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
 function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
-let snapshot=read('cpns2026.national.records.v3',null), watches=read('cpns2026.watch.v1',['Kementerian Kehutanan']);
+let snapshot=read('cpns2026.national.records.v4',null), watches=read('cpns2026.watch.v1',['Kementerian Kehutanan']);
 function element(tag,txt,cls){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
 function addWatch(name){if(!watches.some(w=>normalize(w)===normalize(name)))watches.push(name);save('cpns2026.watch.v1',watches);render()}
 let indexedRows, educationByRow, labelsByLevel, lastLevel;
@@ -205,11 +206,15 @@ function render(){
  const unit = $('unit').value;
  const selected=$('education').value, level=$('level').value, formation=$('formation').value;
  const scopedDetails = selectedAgency ? detailCounts[selectedAgency] ?? 0 : rows.length;
- const scopedTotal = selectedAgency ? totals[selectedAgency] : Object.values(totals).reduce((sum, count)=>sum + count, 0);
+ const scopedTotal = selectedAgency ? totals[selectedAgency] ?? scopedDetails : Object.values(totals).reduce((sum, count)=>sum + count, 0);
  const incomplete = scopedTotal > scopedDetails;
  $('educationNote').textContent = incomplete
    ? (selectedAgency || 'Semua instansi') + ' · ' + countText(scopedDetails) + ' entri dengan rincian di aplikasi dari ' + countText(scopedTotal) + ' entri di SSCASN.'
    : 'Cakupan: ' + (selectedAgency || 'Semua instansi') + '. Pilih pendidikan sesuai ijazah.';
+ if (rows.some(row => row.instansi === 'Kementerian Kesehatan' && !row.jenis_formasi)
+   && (!selectedAgency || selectedAgency === 'Kementerian Kesehatan')) {
+   $('educationNote').textContent += ' Data Kemenkes berasal dari portal resmi Kemenkes dan tidak memuat jenis formasi.';
+ }
  $('resultsTitle').textContent=level?'Jabatan sesuai pendidikan':'Daftar jabatan';
  const groups = new Map();
  let entries=0, positions=0;
@@ -231,6 +236,13 @@ function render(){
  }
  $('count').textContent=groups.size.toLocaleString('id-ID')+' jabatan · '+entries.toLocaleString('id-ID')+' entri · '+positions.toLocaleString('id-ID')+' kebutuhan';
  $('rows').replaceChildren();
+ if (incomplete) {
+   const official = element('a', 'Buka daftar formasi SSCASN');
+   official.href = 'https://sscasn.bkn.go.id/daftar-formasi/';
+   official.target = '_blank';
+   official.rel = 'noopener';
+   $('rows').append(official);
+ }
  if (!entries) $('rows').append(element('p', incomplete
    ? 'Rincian yang cocok belum tersedia di aplikasi. Lihat daftar resmi untuk memeriksa formasi instansi ini.'
    : 'Tidak ada formasi yang cocok dengan pendidikan, instansi, dan kata pencarian ini.', 'empty'));
@@ -298,7 +310,7 @@ function accept(data, origin, live = false) {
    || rowKeys(rows).some((key, index) => key !== previousKeys[index]);
  const currentRows = changed ? rows : snapshot.rows;
  snapshot = { rows: currentRows, time: Date.now(), origin, portalCounts: live ? portalCounts : null };
- const stored = save('cpns2026.national.records.v3', snapshot);
+ const stored = save('cpns2026.national.records.v4', snapshot);
  const result = live
    ? (changed ? 'Formasi diperbarui dari SSCASN' : 'Formasi SSCASN belum berubah')
    : origin;
@@ -370,7 +382,7 @@ window.addEventListener('online', () => { if (!document.hidden) refresh(); });
 if(!snapshot || snapshot.time < verifiedTime) {
  snapshot=null;
  try {
-   const response=await fetch('./nasional-2026.json?v=7243');
+   const response=await fetch('./nasional-2026.json?v=17165');
    if(!response.ok) throw Error();
    const {values,rows}=await response.json();
    const fields=Object.keys(values);
